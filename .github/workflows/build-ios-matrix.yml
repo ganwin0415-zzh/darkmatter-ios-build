@@ -1,0 +1,44 @@
+name: build-ios-matrix
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-26]
+    steps:
+      - uses: actions/checkout@v4
+      - name: prepare sources
+        run: |
+          set -euo pipefail
+          mkdir -p src
+          shopt -s nullglob
+          for z in *.zip; do echo "unzip $z"; unzip -oq "$z" -d src; done
+          P=$(find src -maxdepth 4 -name "*.xcodeproj" | head -n1)
+          if [ -z "$P" ]; then echo "no xcodeproj"; exit 1; fi
+          echo "PROJECT_DIR=$(dirname "$P")" >> "$GITHUB_ENV"
+      - name: build archive
+        run: |
+          set -euo pipefail
+          xcodebuild -project "$PROJECT_DIR/DarkMatter.xcodeproj" -scheme DarkMatter -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -archivePath "$PWD/build/DarkMatter.xcarchive" archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" DEVELOPMENT_TEAM=""
+      - name: pack ipa
+        run: |
+          set -euo pipefail
+          APP="$PWD/build/DarkMatter.xcarchive/Products/Applications/DarkMatter.app"
+          test -f "$APP/DarkMatter"
+          test -f "$APP/web/index.html"
+          test -f "$APP/web/transformers.min.js"
+          mkdir -p "$PWD/build/Payload"
+          cp -R "$APP" "$PWD/build/Payload/"
+          cd "$PWD/build"
+          zip -qry DarkMatter-unsigned.ipa Payload
+          ls -lh DarkMatter-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DarkMatter-unsigned-${{ matrix.os }}
+          path: build/DarkMatter-unsigned.ipa
