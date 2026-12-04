@@ -1,0 +1,38 @@
+trigger:
+- main
+
+pool:
+  vmImage: 'macOS-14'
+
+steps:
+- script: |
+    set -e
+    mkdir -p src
+    for z in *.zip; do echo "unzip $z"; unzip -q -o "$z" -d src; done
+    find src -maxdepth 4 -name "*.xcodeproj" -print
+  displayName: 'Unzip project sources'
+
+- script: |
+    set -e
+    PROJ=$(find src -maxdepth 4 -name "*.xcodeproj" | head -n 1)
+    echo "Using project: $PROJ"
+    xcodebuild -version
+    xcodebuild -project "$PROJ" -scheme DarkMatter -configuration Release -sdk iphoneos \
+      -archivePath "$(Build.ArtifactStagingDirectory)/DarkMatter.xcarchive" archive \
+      CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+      CODE_SIGN_ENTITLEMENTS="" DEVELOPMENT_TEAM="" \
+      -destination 'generic/platform=iOS'
+  displayName: 'Build archive without signing'
+
+- script: |
+    set -e
+    cd "$(Build.ArtifactStagingDirectory)"
+    rm -rf Payload && mkdir -p Payload
+    cp -R DarkMatter.xcarchive/Products/Applications/DarkMatter.app Payload/
+    zip -qry DarkMatter-unsigned.ipa Payload
+    ls -lh DarkMatter-unsigned.ipa
+  displayName: 'Pack unsigned ipa'
+
+- publish: $(Build.ArtifactStagingDirectory)/DarkMatter-unsigned.ipa
+  artifact: unsigned-ipa
+  displayName: 'Publish ipa'
