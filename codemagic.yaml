@@ -1,0 +1,39 @@
+workflows:
+  ios-unsigned:
+    name: dark matter unsigned ipa
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+    scripts:
+      - name: Unzip project sources
+        script: |
+          set -e
+          mkdir -p src
+          for z in *.zip; do unzip -oq "$z" -d src; done
+          P=$(find src -maxdepth 4 -name "*.xcodeproj" | head -n1)
+          echo "found project: $P"
+          echo "PROJECT_DIR=$PWD/$(dirname "$P")" >> $CM_ENV
+      - name: Build archive without signing
+        script: |
+          set -e
+          xcodebuild -project "$PROJECT_DIR/DarkMatter.xcodeproj" \
+            -scheme DarkMatter -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$CM_BUILD_DIR/build/DarkMatter.xcarchive" archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" DEVELOPMENT_TEAM=""
+      - name: Pack unsigned ipa
+        script: |
+          set -e
+          APP="$CM_BUILD_DIR/build/DarkMatter.xcarchive/Products/Applications/DarkMatter.app"
+          test -f "$APP/DarkMatter"
+          test -f "$APP/web/index.html"
+          test -f "$APP/web/transformers.min.js"
+          mkdir -p "$CM_BUILD_DIR/build/Payload"
+          cp -R "$APP" "$CM_BUILD_DIR/build/Payload/"
+          cd "$CM_BUILD_DIR/build"
+          zip -qry DarkMatter-unsigned.ipa Payload
+          ls -lh DarkMatter-unsigned.ipa
+    artifacts:
+      - build/DarkMatter-unsigned.ipa
